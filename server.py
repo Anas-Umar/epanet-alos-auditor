@@ -1,4 +1,5 @@
 import os
+import traceback
 import zipfile
 from pathlib import Path
 from typing import List, Dict, Any
@@ -8,7 +9,7 @@ import numpy as np
 import rasterio
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 from pyproj import Transformer
 
@@ -36,11 +37,13 @@ class NodesAuditRequest(BaseModel):
 
 
 def fetch_alos_dem_for_bbox(min_lon: float, min_lat: float, max_lon: float, max_lat: float) -> Path:
-    token = os.getenv("EARTHDATA_TOKEN", "").strip()
+    token = os.getenv("EARTHDATA_TOKEN", "").strip().strip('"').strip("'")
+    if token.lower().startswith("bearer "):
+        token = token[7:].strip()
     if not token:
         raise HTTPException(
             status_code=400,
-            detail="EARTHDATA_TOKEN is not set. Add it in Render -> Environment Variables.",
+            detail="EARTHDATA_TOKEN is not set in Render Environment Variables.",
         )
 
     wkt = (
@@ -57,7 +60,7 @@ def fetch_alos_dem_for_bbox(min_lon: float, min_lat: float, max_lon: float, max_
         raise HTTPException(status_code=404, detail="No 12.5m ALOS PALSAR RTC scene found for this area.")
 
     scene = results[0]
-    granule = scene.properties["sceneName"]
+    granule = scene.properties.get("sceneName") or scene.properties.get("fileID") or "alos_scene"
     dem_path = CACHE_DIR / f"{granule}_dem.tif"
     if dem_path.exists():
         return dem_path
@@ -65,12 +68,24 @@ def fetch_alos_dem_for_bbox(min_lon: float, min_lat: float, max_lon: float, max_
     session = asf.ASFSession().auth_with_token(token)
     scene.download(path=str(CACHE_DIR), session=session)
 
-    for candidate in CACHE_DIR.glob(f"{granule}*.zip"):
-        with zipfile.ZipFile(candidate, "r") as zf:
+    file_name = scene.properties.get("fileName", "")
+    candidates = []
+    if file_name and (CACHE_DIR / file_name).exists():
+        candidates.append(CACHE_DIR / file_name)
+    candidates.extend(sorted(CACHE_DIR.glob(f"{granule}*.zip")))
+    if not candidates:
+        candidates.extend(sorted(CACHE_DIR.glob("*.zip"), key=lambda p: p.stat().st_mtime, reverse=True))
+
+    for zip_file in candidates:
+        with zipfile.ZipFile(zip_file, "r") as zf:
             for member in zf.namelist():
-                if member.lower().endswith("_dem.tif"):
+                if member.lower().endswith("_dem.tif") or member.lower().endswith(".dem.tif"):
                     with zf.open(member) as src, open(dem_path, "wb") as dst:
                         dst.write(src.read())
+                    try:
+                        zip_file.unlink()
+                    except OSError:
+                        pass
                     return dem_path
 
     raise HTTPException(status_code=500, detail=f"Downloaded {granule} but *_dem.tif was not found inside archive.")
@@ -135,18 +150,30 @@ async def audit_alos(
     high_thresh: float = Form(1.0),
     geoid_offset: float = Form(0.0),
 ):
-    raw = await file.read()
-    net = parse_epanet_net(raw) if file.filename.lower().endswith(".net") else parse_epanet_inp(raw.decode("utf-8", errors="replace"))
-    nodes, pipes = net["nodes"], net["pipes"]
-    if not nodes:
-        raise HTTPException(status_code=400, detail="No nodes with coordinates found in file.")
-    dem_name, sampled_nodes = sample_nodes_against_alos(nodes, crs, warn_thresh, high_thresh, geoid_offset)
-    return {"filename": file.filename, "dem_tile": dem_name, "crs": crs, "node_count": len(sampled_nodes), "pipe_count": len(pipes), "nodes": sampled_nodes, "pipes": pipes}
+    try:
+        raw = await file.read()
+        net = parse_epanet_net(raw) if file.filename.lower().endswith(".net") else parse_epanet_inp(raw.decode("utf-8", errors="replace"))
+        nodes, pipes = net["nodes"], net["pipes"]
+        if not nodes:
+            raise HTTPException(status_code=400, detail="No nodes with coordinates found in file.")
+        dem_name, sampled_nodes = sample_nodes_against_alos(nodes, crs, warn_thresh, high_thresh, geoid_offset)
+        return {"filename": file.filename, "dem_tile": dem_name, "crs": crs, "node_count": len(sampled_nodes), "pipe_count": len(pipes), "nodes": sampled_nodes, "pipes": pipes}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        traceback.print_exc()
+        return JSONResponse(status_code=500, content={"detail": f"{type(exc).__name__}: {str(exc)}"})
 
 
 @app.post("/api/audit-alos-nodes")
 def audit_alos_nodes(req: NodesAuditRequest):
-    if not req.nodes:
-        raise HTTPException(status_code=400, detail="No nodes provided.")
-    dem_name, sampled_nodes = sample_nodes_against_alos(req.nodes, req.crs, req.warn_thresh, req.high_thresh, req.geoid_offset)
-    return {"filename": req.filename, "dem_tile": dem_name, "crs": req.crs, "node_count": len(sampled_nodes), "nodes": sampled_nodes}
+    try:
+        if not req.nodes:
+            raise HTTPException(status_code=400, detail="No nodes provided.")
+        dem_name, sampled_nodes = sample_nodes_against_alos(req.nodes, req.crs, req.warn_thresh, req.high_thresh, req.geoid_offset)
+        return {"filename": req.filename, "dem_tile": dem_name, "crs": req.crs, "node_count": len(sampled_nodes), "nodes": sampled_nodes}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        traceback.print_exc()
+        return JSONResponse(status_code=500, content={"detail": f"{type(exc).__name__}: {str(exc)}"})

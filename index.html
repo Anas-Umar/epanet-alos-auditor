@@ -968,8 +968,10 @@
               nodes: state.nodes.map(n => ({ id: n.id, type: n.type, x: n.x, y: n.y, elev: n.elev }))
             })
           });
-          const data = await resp.json();
-          if (!resp.ok) throw new Error(data.detail || ('HTTP ' + resp.status));
+          const rawText = await resp.text();
+          let data = null;
+          try { data = JSON.parse(rawText); } catch (_) {}
+          if (!resp.ok) throw new Error((data && data.detail) ? data.detail : (rawText || ('HTTP ' + resp.status)));
           const byId = new Map(data.nodes.map(n => [n.id, n]));
           for (const n of state.nodes) {
             const m = byId.get(n.id);

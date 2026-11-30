@@ -37,13 +37,15 @@ class NodesAuditRequest(BaseModel):
 
 
 def fetch_alos_dem_for_bbox(min_lon: float, min_lat: float, max_lon: float, max_lat: float) -> Path:
+    ed_user = os.getenv("EARTHDATA_USERNAME", "").strip()
+    ed_pass = os.getenv("EARTHDATA_PASSWORD", "").strip()
     token = os.getenv("EARTHDATA_TOKEN", "").strip().strip('"').strip("'")
     if token.lower().startswith("bearer "):
         token = token[7:].strip()
-    if not token:
+    if not (ed_user and ed_pass) and not token:
         raise HTTPException(
             status_code=400,
-            detail="EARTHDATA_TOKEN is not set in Render Environment Variables.",
+            detail="Set EARTHDATA_USERNAME & EARTHDATA_PASSWORD (or EARTHDATA_TOKEN) in Render Environment Variables.",
         )
 
     wkt = (
@@ -65,7 +67,7 @@ def fetch_alos_dem_for_bbox(min_lon: float, min_lat: float, max_lon: float, max_
     if dem_path.exists():
         return dem_path
 
-    session = asf.ASFSession().auth_with_token(token)
+    session = asf.ASFSession().auth_with_creds(ed_user, ed_pass) if (ed_user and ed_pass) else asf.ASFSession().auth_with_token(token)
     scene.download(path=str(CACHE_DIR), session=session)
 
     file_name = scene.properties.get("fileName", "")

@@ -222,8 +222,15 @@
           <button id="btnExportCsv" type="button" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition flex items-center gap-1.5">
             <i data-lucide="download" class="w-3.5 h-3.5"></i> Export CSV
           </button>
+          <select id="inpFixMode" class="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white font-medium text-slate-700" title="Choose which nodes to auto-correct in the exported .INP">
+            <option value="flagged">Auto-Fix: Flagged &amp; 0m</option>
+            <option value="all">Auto-Fix: All Audited Nodes</option>
+          </select>
+          <button id="btnExportFullInp" type="button" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition flex items-center gap-1.5">
+            <i data-lucide="file-check" class="w-3.5 h-3.5"></i> Export Corrected .INP
+          </button>
           <button id="btnExportInpPatch" type="button" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-medium transition flex items-center gap-1.5">
-            <i data-lucide="file-code" class="w-3.5 h-3.5"></i> Export .INP Elevations
+            <i data-lucide="file-code" class="w-3.5 h-3.5"></i> Patch .TXT
           </button>
         </div>
       </div>
@@ -266,6 +273,7 @@
 
     const state = {
       networkName: 'DOMA2040_UPDATED.net',
+      rawInpText: null,
       nodes: [],
       pipes: [],
       crs: 'EPSG:32632',
@@ -756,6 +764,7 @@
 
     function loadNetworkData(name, parsed) {
       state.networkName = name;
+      state.rawInpText = parsed.rawInpText || null;
       state.nodes = parsed.nodes.map(n => ({ ...n, rawRefElev: null }));
       state.pipes = parsed.pipes;
       state.refSource = 'Not yet audited';
@@ -917,6 +926,76 @@
       showToast('Elevation patch file exported', 'success');
     }
 
+    function shouldAutoFixNode(n, mode) {
+      if (n.refElev === null || !Number.isFinite(n.refElev)) return false;
+      if (mode === 'all') return true;
+      return n.elev === 0 || n.tier === 'Warning' || n.tier === 'High' || n.tier === 'Critical' || Boolean(n.airlockFlag);
+    }
+
+    function exportCorrectedInp() {
+      const mode = document.getElementById('inpFixMode') ? document.getElementById('inpFixMode').value : 'flagged';
+      const nodeMap = new Map(state.nodes.map(n => [String(n.id), n]));
+      let fixedCount = 0;
+
+      if (state.rawInpText) {
+        const lines = state.rawInpText.split(/\r?\n/);
+        let section = '';
+        const out = lines.map(line => {
+          const trimmed = line.trim();
+          if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+            section = trimmed.toUpperCase();
+            return line;
+          }
+          if (!trimmed || trimmed.startsWith(';')) return line;
+          if (section === '[JUNCTIONS]' || section === '[RESERVOIRS]' || section === '[TANKS]') {
+            const parts = trimmed.split(/\s+/);
+            const n = nodeMap.get(parts[0]);
+            if (n && shouldAutoFixNode(n, mode) && parts.length >= 2) {
+              parts[1] = n.refElev.toFixed(2);
+              fixedCount++;
+              return parts.join('\t');
+            }
+          }
+          return line;
+        });
+        downloadText(`${state.networkName.replace(/\.(net|inp)$/i, '')}_corrected.inp`, out.join('\n'), 'text/plain');
+        showToast(`Exported corrected .INP (${fixedCount} nodes updated)`, 'success');
+        return;
+      }
+
+      const jLines = ['[JUNCTIONS]', ';ID\tElev\tDemand\tPattern'];
+      const rLines = ['[RESERVOIRS]', ';ID\tHead\tPattern'];
+      const tLines = ['[TANKS]', ';ID\tElevation\tInitLevel\tMinLevel\tMaxLevel\tDiameter\tMinVol\tVolCurve'];
+      const cLines = ['[COORDINATES]', ';Node\tX-Coord\tY-Coord'];
+      const pLines = ['[PIPES]', ';ID\tNode1\tNode2\tLength\tDiameter\tRoughness\tMinorLoss\tStatus'];
+
+      for (const n of state.nodes) {
+        const fix = shouldAutoFixNode(n, mode);
+        const elev = fix ? n.refElev : n.elev;
+        if (fix) fixedCount++;
+        if (n.type === 'Reservoir') {
+          rLines.push(`${n.id}\t${elev.toFixed(2)}`);
+        } else if (n.type === 'Tank') {
+          tLines.push(`${n.id}\t${elev.toFixed(2)}\t2.0\t0.5\t5.0\t10.0\t0`);
+        } else {
+          jLines.push(`${n.id}\t${elev.toFixed(2)}\t0`);
+        }
+        cLines.push(`${n.id}\t${Number(n.x).toFixed(3)}\t${Number(n.y).toFixed(3)}`);
+      }
+      for (const p of state.pipes) {
+        pLines.push(`${p.id}\t${p.n1}\t${p.n2}\t${Number(p.length || 100).toFixed(2)}\t${Number(p.diam || 100).toFixed(1)}\t100\t0\tOpen`);
+      }
+
+      const inp = [
+        '[TITLE]',
+        `Corrected EPANET Network (${state.networkName}) | Reference: ${state.refSource} | Mode: ${mode} (${fixedCount} nodes updated)`,
+        '', ...jLines, '', ...rLines, '', ...tLines, '', ...pLines, '', ...cLines, '', '[OPTIONS]', ' Units\tLPS', ' Headloss\tH-W', '', '[END]'
+      ].join('\n');
+
+      downloadText(`${state.networkName.replace(/\.(net|inp)$/i, '')}_corrected.inp`, inp, 'text/plain');
+      showToast(`Exported corrected .INP (${fixedCount} nodes updated)`, 'success');
+    }
+
     // ---------- 7. EVENT WIRING ----------
     window.addEventListener('DOMContentLoaded', () => {
       if (typeof lucide !== 'undefined') lucide.createIcons();
@@ -936,7 +1015,9 @@
             loadNetworkData(f.name, parseEpanetNetBuffer(buf));
           } else {
             const txt = await f.text();
-            loadNetworkData(f.name, parseEpanetInpText(txt));
+            const parsedInp = parseEpanetInpText(txt);
+            parsedInp.rawInpText = txt;
+            loadNetworkData(f.name, parsedInp);
           }
         } catch (err) {
           showToast(`Failed to parse ${f.name}: ${err.message}`, 'error');
@@ -1036,6 +1117,7 @@
 
       document.getElementById('btnExportCsv').addEventListener('click', exportRiskCsv);
       document.getElementById('btnExportInpPatch').addEventListener('click', exportInpElevations);
+      document.getElementById('btnExportFullInp').addEventListener('click', exportCorrectedInp);
     });
   </script>
 </body>

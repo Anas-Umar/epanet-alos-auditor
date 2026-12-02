@@ -64,8 +64,8 @@ epanet-alos-auditor/
 
 ## Authors & Citation
 
-* **Anas Umar Aliyu** — ORCID: [0009-0001-6413-0483](https://www.google.com/search?q=https%3A%2F%2Forcid.org%2F0009-0001-6413-0483)
-* **Dr. Nuruddeen Muhammad Babangida** — Department of Civil Engineering, Bayero University, Kano, Nigeria (`nmbabangida.civ@buk.edu.ng`)
+* **Anas Umar Aliyu** (ORCID: [0009-0001-6413-0483](https://orcid.org/0009-0001-6413-0483))
+* **Dr. Nuruddeen Muhammad Babangida**
 
 If you use this software in academic or engineering work, please cite:
 

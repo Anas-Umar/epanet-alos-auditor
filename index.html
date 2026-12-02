@@ -377,13 +377,24 @@
         throw new Error('File does not have an <EPANET2> binary header.');
       }
 
-      // Parse Patterns & Curves starting at token 62, then locate Junctions
+      // Locate Junctions first (matches header nJuncs), then scan back to the options True/False marker
       const patterns = [];
       const curves = [];
       const expectedJuncs = tokens[2][1];
       let idx = 73;
-      if (tokens[61] && (tokens[61][0] === 'True' || tokens[61][0] === 'False')) {
-        let pIdx = 62;
+      for (let k = 35; k < Math.min(250, tokens.length - 2); k++) {
+        if (tokens[k] && tokens[k][1] === expectedJuncs && tokens[k + 1] && typeof tokens[k + 1][1] === 'string' && tokens[k + 2] && tokens[k + 2][0] === 'Ext') {
+          idx = k; break;
+        }
+      }
+      let boolIdx = -1;
+      for (let k = idx - 1; k >= 20; k--) {
+        if (tokens[k] && (tokens[k][0] === 'True' || tokens[k][0] === 'False')) {
+          boolIdx = k; break;
+        }
+      }
+      if (boolIdx >= 20) {
+        let pIdx = boolIdx + 1;
         const nPat = tokens[pIdx++][1];
         for (let i = 0; i < nPat; i++) {
           const pid = String(tokens[pIdx++][1]);

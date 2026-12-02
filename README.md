@@ -1,5 +1,10 @@
 # EPANET Elevation & Airlock Risk Auditor
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24748112.svg)](https://doi.org/10.5281/zenodo.24748112)
+
+
+
+
 [License: MIT](https://www.google.com/search?q=LICENSE) [Live App](https://www.google.com/search?q=https%3A%2F%2Fepanet-alos-auditor.onrender.com%2F)
 
 An open-source web application and FastAPI service for auditing nodal ground elevations, vertical datum offsets, pipe slope reversals, and airlock risks in pressurized water distribution networks (`.net` and `.inp`) against **12.5 m ALOS PALSAR RTC** and **30 m Copernicus GLO-30** Digital Elevation Models (DEMs).
@@ -65,11 +70,11 @@ epanet-alos-auditor/
 ## Authors & Citation
 
 * **Anas Umar Aliyu** (ORCID: [0009-0001-6413-0483](https://orcid.org/0009-0001-6413-0483))
-* **Dr. Nuruddeen Muhammad Babangida**
+* **Nuruddeen Muhammad Babangida**
 
 If you use this software in academic or engineering work, please cite:
 
-> Aliyu, A. U., & Babangida, N. M. (2026). *EPANET Elevation & Airlock Risk Auditor (v1.0.0)*. GitHub / Zenodo. https://github.com/Anas-Umar/epanet-alos-auditor *(replace with Zenodo DOI upon v1.0.0 release)*
+> Aliyu, A. U., & Babangida, N. M. (2026). *EPANET Elevation & Airlock Risk Auditor (v1.0.0)*. GitHub / Zenodo. https://github.com/Anas-Umar/epanet-alos-auditor *(https://doi.org/10.5281/zenodo.24748112)*
 
 ---
 
